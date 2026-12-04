@@ -1,4 +1,4 @@
-GỜ BĂNG ĐA v1.3 - đã điền sẵn Firebase project "gobangda", admin: uyphong2011@gmail.com
+GỜ BĂNG ĐA v1.4 - đã điền sẵn Firebase project "gobangda", admin: uyphong2011@gmail.com
 
 1. Authentication > Sign-in method > bật Email/Password. Users > Add user: uyphong2011@gmail.com + mật khẩu.
    (Làm bước này ngay, trước khi đưa app lên mạng.)

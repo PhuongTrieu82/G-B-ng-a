@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1565c0">
 <title>Quản Lý Gờ Băng Đa</title>
 <link rel="manifest" href="manifest.json">
@@ -52,6 +52,12 @@ h2.loco{font-size:24px;margin:14px 0 8px}
 .chips button{background:#e3f2fd;color:#1565c0;font-size:17px;font-weight:800;min-width:64px}
 .foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px dashed #b8cde0}
 .foot button{flex:1}
+
+main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;justify-content:center;gap:6px;background:#fff;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -3px 12px #0d47a126}
+.bar button{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;font-size:12px;background:#e3f2fd;color:#0d47a1}
+.bar button i{font-style:normal;font-size:20px;line-height:1.2}
+.bar button.on{background:#1976d2;color:#fff}
 </style>
 </head>
 <body>
@@ -151,10 +157,10 @@ function renderLogin(){
 function renderList(){
   view = {name:"list"};
   $("#app").innerHTML = `<div class="row"><input class="grow" style="width:auto" id="q" placeholder="Tìm số hiệu đầu máy" inputmode="numeric" value="${esc(q)}"><button id="add">+ Đầu máy</button></div>
-  <p><button class="sec" id="quick" style="width:100%">⚡ Tìm nhanh máy cần chú ý</button></p><div id="qp"></div><div id="cards"></div>
-  <div class="foot"><button class="sec" id="xl">📤 Xuất Excel (lần gần nhất)</button><button class="sec" id="jr">📒 Nhật ký</button>${isAdmin()?'<button class="sec" id="imp">📥 Nạp dữ liệu</button><input type="file" id="file" accept=".json" hidden>':""}</div>`;
+  <div id="qp" style="margin-top:10px"></div><div id="cards" style="margin-top:10px"></div>
+  <nav class="bar"><button id="quick"><i>⚡</i>Tìm nhanh</button><button id="xl"><i>📤</i>Xuất Excel</button><button id="jr"><i>📒</i>Nhật ký</button>${isAdmin()?'<button id="imp"><i>📥</i>Nạp dữ liệu</button>':""}</nav>${isAdmin()?'<input type="file" id="file" accept=".json" hidden>':""}`;
   const quick = () => {
-    $("#quick").textContent = showQuick ? "✕ Đóng tìm nhanh" : "⚡ Tìm nhanh máy cần chú ý";
+    $("#quick").classList.toggle("on", showQuick);
     if (!showQuick) return $("#qp").innerHTML = "";
     const all = Object.entries(data.locos).map(([id,l]) => ({id,l,m:history(id)[0],h:hose(id)}))
       .sort((a,b)=>String(a.l.number).localeCompare(String(b.l.number),"vi",{numeric:true}));
@@ -175,7 +181,7 @@ function renderList(){
     document.querySelectorAll("[data-id]").forEach(c => c.onclick = () => { view = {name:"detail",id:c.dataset.id}; render(); scrollTo(0,0); });
   };
   cards(); quick();
-  $("#quick").onclick = () => { showQuick = !showQuick; quick(); };
+  $("#quick").onclick = () => { showQuick = !showQuick; quick(); if (showQuick) scrollTo({top:0,behavior:"smooth"}); };
   $("#q").oninput = e => { q = e.target.value; cards(); };
   $("#add").onclick = addLoco;
   $("#jr").onclick = () => { view = {name:"journal"}; render(); scrollTo(0,0); };
@@ -215,11 +221,12 @@ function renderDetail(){
   <small>Lịch sử ${h.length}/${KEEP} lần gần nhất</small>
   ${h.map((m,i) => `<div class="card ${hasBad(m,l.axles)?"warn":""}"><b>${esc(dmy(m.date))||"Chưa ghi ngày"}${i===0?" (gần nhất)":""}</b>${table(m,l.axles)}${extra(m)}<small>Người nhập: ${esc(m.by)}</small>${canEdit(m)?`<p class="row"><button class="sec" data-ed="${esc(m.id)}">Sửa</button><button class="del" data-rm="${esc(m.id)}">Xóa</button></p>`:""}</div>`).join("")}
   <h3>📒 Nhật ký</h3><p><button id="nl">+ Ghi nhật ký</button></p>${logsOf(id).map(e=>logCard(id,e)).join("") || "<small>Chưa có nhật ký.</small>"}
-  <div class="foot"><button class="sec" id="xl">📤 Xuất Excel lần gần nhất</button>${isAdmin()?'<button class="del" id="dl">Xóa đầu máy</button>':""}</div>`;
+  ${isAdmin()?'<div class="foot"><button class="del" id="dl">Xóa đầu máy</button></div>':""}
+  <nav class="bar"><button id="new2"><i>✏️</i>Nhập số đo</button><button id="nl2"><i>📒</i>Ghi nhật ký</button><button id="xl"><i>📤</i>Xuất Excel</button></nav>`;
   $("#back").onclick = () => { view={name:"list"}; render(); };
-  $("#new").onclick = () => measureForm(id);
+  $("#new").onclick = $("#new2").onclick = () => { measureForm(id); scrollTo(0,0); };
   $("#xl").onclick = () => exportExcel([id]);
-  $("#nl").onclick = () => logForm(id);
+  $("#nl").onclick = $("#nl2").onclick = () => { logForm(id); scrollTo(0,0); };
   bindLogs();
   if ($("#dl")) $("#dl").onclick = () => { if (confirm(`Xóa đầu máy ${l.number} và toàn bộ lịch sử?`)) { view={name:"list"}; write("measures/"+id,null); if ((data.logs||{})[id]) write("logs/"+id,null); write("locos/"+id,null); } };
   document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => measureForm(id, b.dataset.ed));
