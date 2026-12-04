@@ -3,15 +3,15 @@
     ".read": false,
     ".write": false,
     "locos": {
-      ".read": "auth != null && (auth.token.email === 'admin@example.com' || root.child('members').child(auth.uid).val() === true)",
+      ".read": "auth != null && (auth.token.email === 'uyphong2011@gmail.com' || root.child('members').child(auth.uid).val() === true)",
       "$loco": {
-        ".write": "auth != null && (auth.token.email === 'admin@example.com' || (root.child('members').child(auth.uid).val() === true && !data.exists() && newData.exists()))"
+        ".write": "auth != null && (auth.token.email === 'uyphong2011@gmail.com' || (root.child('members').child(auth.uid).val() === true && !data.exists() && newData.exists()))"
       }
     },
     "measures": {
-      ".read": "auth != null && (auth.token.email === 'admin@example.com' || root.child('members').child(auth.uid).val() === true)",
+      ".read": "auth != null && (auth.token.email === 'uyphong2011@gmail.com' || root.child('members').child(auth.uid).val() === true)",
       "$loco": {
-        ".write": "auth != null && auth.token.email === 'admin@example.com'",
+        ".write": "auth != null && auth.token.email === 'uyphong2011@gmail.com'",
         "$m": {
           ".write": "auth != null && root.child('members').child(auth.uid).val() === true && ((!data.exists() && newData.child('uid').val() === auth.uid && newData.child('createdAt').val() === now) || (data.child('uid').val() === auth.uid && now - data.child('createdAt').val() < 1800000 && (!newData.exists() || (newData.child('uid').val() === auth.uid && newData.child('createdAt').val() === data.child('createdAt').val()))))"
         }
