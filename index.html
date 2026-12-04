@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b4f8a">
+<meta name="theme-color" content="#1565c0">
 <title>Quản Lý Gờ Băng Đa</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -32,6 +32,26 @@ td input.bad{background:#ffcdd2;border-color:#d32f2f}
 small{color:#65727f}
 .tag{background:#d32f2f;color:#fff;border-radius:6px;padding:2px 8px;font-size:12px}
 .grow{flex:1}
+
+body{background:linear-gradient(180deg,#e3f3ff,#f4fbf8 340px,#f6f8fb);min-height:100vh}
+header{background:linear-gradient(120deg,#1565c0,#0097a7);box-shadow:0 2px 8px #0003}
+table{table-layout:fixed}th:first-child{width:46px}
+.card{border-radius:16px;box-shadow:0 3px 12px #1565c01a;border:1px solid #e1edf7}
+.card.warn{border:1px solid #f1b5b5;border-left:5px solid #e53935}
+button{border-radius:10px;background:#1976d2;font-weight:600}
+button.sec{background:#e3f2fd;color:#0d47a1}
+button.del{background:#fff0ef;color:#c62828}
+input,select{border-radius:10px}
+th{background:#eaf5ff;color:#355a7a}
+td.bad{background:transparent;color:#d32f2f;font-weight:800;font-size:16px}
+td input.bad{background:#fff;color:#d32f2f;font-weight:800;border:2px solid #e53935}
+.tag{background:transparent;color:#d32f2f;font-weight:700;padding:0;white-space:nowrap}
+.loco{color:#1565c0;font-size:20px;font-weight:800}
+h2.loco{font-size:24px;margin:14px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.chips button{background:#e3f2fd;color:#1565c0;font-size:17px;font-weight:800;min-width:64px}
+.foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px dashed #b8cde0}
+.foot button{flex:1}
 </style>
 </head>
 <body>
@@ -57,8 +77,8 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = { get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}} };
 const CACHE = DEMO ? "gbd-demo" : "gbd-cache";
-let data = Object.assign({locos:{},measures:{}}, ls.get(CACHE));
-let user = DEMO ? {uid:"demo",email:ADMIN_EMAIL} : null, db, view = {name:"list"}, q = "", online = DEMO;
+let data = Object.assign({locos:{},measures:{},logs:{}}, ls.get(CACHE));
+let user = DEMO ? {uid:"demo",email:ADMIN_EMAIL} : null, db, view = {name:"list"}, showQuick = false, q = "", online = DEMO;
 
 const isAdmin = () => user && user.email === ADMIN_EMAIL;
 const canEdit = m => isAdmin() || (m.uid === user.uid && Date.now() - m.createdAt < 30*60000);
@@ -66,8 +86,22 @@ const history = id => Object.entries(data.measures[id] || {}).map(([k,v]) => ({.
   .sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 const dmy = d => d ? d.split("-").reverse().join("/") : "";
 const daysLeft = d => d ? Math.round((Date.parse(d) - Date.parse(today())) / 86400000) : null;
-const dueTag = m => { const n = daysLeft(m && m.hoseNext); return n==null || n>15 ? "" : `<span class="tag">${n<0?"QUÁ HẠN KĐ":"SẮP HẠN KĐ"}</span>`; };
-function plus6(d){ if (!d) return ""; const [y,mo,day] = d.split("-").map(Number), last = new Date(Date.UTC(y,mo+6,0)).getUTCDate(); return new Date(Date.UTC(y,mo+5,Math.min(day,last))).toISOString().slice(0,10); }
+const WARN_DAYS = 15, LIFE_MONTHS = 30, CHECK_MONTHS = 6;
+const KINDS = ["Tiện bánh","Đắp gờ","Thay băng đa","Thay vòi hãm","Kiểm định vòi hãm","Khác"];
+const full = d => d && d.length === 7 ? d + "-01" : d || "";
+function addMonths(d,n){ d = full(d); if (!d) return ""; const [y,mo,day] = d.split("-").map(Number), last = new Date(Date.UTC(y,mo+n,0)).getUTCDate(); return new Date(Date.UTC(y,mo+n-1,Math.min(day,last))).toISOString().slice(0,10); }
+const logsOf = id => Object.entries((data.logs||{})[id] || {}).map(([k,v]) => ({...v,id:k})).sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+/* Vòi hãm hiện tại: lấy giá trị ghi nhận mới nhất từ lần đo và nhật ký; hạn tự tính */
+function hose(id){
+  const src = [...logsOf(id), ...history(id).slice(0,1)].sort((a,b) => (b.date||"").localeCompare(a.date||""));
+  const pick = k => full((src.find(x => x[k]) || {})[k]), made = pick("hoseMade"), check = pick("hoseCheck");
+  return {made, check, exp:addMonths(made,LIFE_MONTHS), next:addMonths(check,CHECK_MONTHS)};
+}
+const due = d => { const n = daysLeft(d); return n==null || n>WARN_DAYS ? "" : n<0 ? "over" : "soon"; };
+function dueTag(id){ const h = hose(id), k = due(h.next), e = due(h.exp);
+  return [k && (k==="over"?"QUÁ HẠN KĐ":"SẮP HẠN KĐ"), e && (e==="over"?"VÒI HẾT HẠN SD":"VÒI SẮP HẾT HẠN")].filter(Boolean).map(t=>`<span class="tag">${t}</span>`).join(" "); }
+function hoseInfo(h){ const c = (d) => due(d) ? `<b class="tag">${dmy(d)}</b>` : `<b>${dmy(d)||"–"}</b>`;
+  return `<div><small>Vòi hãm SX: <b>${dmy(h.made)||"–"}</b> → hạn dùng: ${c(h.exp)}<br>Kiểm định: <b>${dmy(h.check)||"–"}</b> → hạn KĐ: ${c(h.next)}</small></div>`; }
 const num = v => v === "" || v == null ? null : Number(String(v).replace(",","."));
 const fmt = v => v == null ? "–" : String(v).replace(".",",");
 const isBad = (axle,v) => WARN_AXLES.includes(axle) && v != null && v <= WARN_LIMIT;
@@ -100,15 +134,14 @@ function table(m, n){
   return h+"</tr>"+t+"</tr>"+p+"</tr></table>";
 }
 function extra(m){
-  return `<div><small>Φ bánh xe: <b>${fmt(m.dia)}</b><br>Vòi hãm SX: <b>${esc(dmy(m.hoseMade))||"–"}</b> · Kiểm định: <b>${esc(dmy(m.hoseCheck))||"–"}</b> · Hạn: <b>${esc(dmy(m.hoseNext))||"–"}</b>${m.note?"<br>Ghi chú: "+esc(m.note):""}</small></div>`;
+  return `<div><small>Φ bánh xe: <b>${fmt(m.dia)}</b>${m.note?"<br>Ghi chú: "+esc(m.note):""}</small></div>`;
 }
-
 function render(){
   $("#status").textContent = DEMO ? "Chế độ dùng thử (chỉ lưu trên máy này)" : (online ? "● Đã kết nối" : "○ Mất kết nối") + (user ? " · "+user.email : "");
   $("#logout").hidden = DEMO || !user;
   if (view.name === "form") return;           // không vẽ lại khi đang nhập
   if (!user) return renderLogin();
-  view.name === "detail" && data.locos[view.id] ? renderDetail() : renderList();
+  view.name === "detail" && data.locos[view.id] ? renderDetail() : view.name === "journal" ? renderJournal() : renderList();
 }
 function renderLogin(){
   if ($("#lg")) return;
@@ -118,17 +151,34 @@ function renderLogin(){
 function renderList(){
   view = {name:"list"};
   $("#app").innerHTML = `<div class="row"><input class="grow" style="width:auto" id="q" placeholder="Tìm số hiệu đầu máy" inputmode="numeric" value="${esc(q)}"><button id="add">+ Đầu máy</button></div>
-  <p class="row"><button class="sec" id="xl">Xuất Excel (lần đo gần nhất)</button>${isAdmin()?'<button class="sec" id="imp">Nạp dữ liệu</button><input type="file" id="file" accept=".json" hidden>':""}</p><div id="cards"></div>`;
+  <p><button class="sec" id="quick" style="width:100%">⚡ Tìm nhanh máy cần chú ý</button></p><div id="qp"></div><div id="cards"></div>
+  <div class="foot"><button class="sec" id="xl">📤 Xuất Excel (lần gần nhất)</button><button class="sec" id="jr">📒 Nhật ký</button>${isAdmin()?'<button class="sec" id="imp">📥 Nạp dữ liệu</button><input type="file" id="file" accept=".json" hidden>':""}</div>`;
+  const quick = () => {
+    $("#quick").textContent = showQuick ? "✕ Đóng tìm nhanh" : "⚡ Tìm nhanh máy cần chú ý";
+    if (!showQuick) return $("#qp").innerHTML = "";
+    const all = Object.entries(data.locos).map(([id,l]) => ({id,l,m:history(id)[0],h:hose(id)}))
+      .sort((a,b)=>String(a.l.number).localeCompare(String(b.l.number),"vi",{numeric:true}));
+    const groups = [["Gờ trục 1, 4 từ 23 trở xuống", x=>x.m&&hasBad(x.m,x.l.axles)],
+      ["Quá hạn kiểm định vòi hãm", x=>due(x.h.next)==="over"],
+      ["Sắp hạn kiểm định (15 ngày)", x=>due(x.h.next)==="soon"],
+      ["Vòi hãm hết hạn sử dụng (30 tháng)", x=>due(x.h.exp)==="over"],
+      ["Vòi hãm sắp hết hạn (15 ngày)", x=>due(x.h.exp)==="soon"]];
+    $("#qp").innerHTML = '<div class="card">' + groups.map(([name,f]) => { const g = all.filter(f);
+      return `<span class="tag">${name} (${g.length})</span><div class="chips">${g.map(x=>`<button data-go="${esc(x.id)}">${esc(x.l.number)}</button>`).join("") || "<small>Không có</small>"}</div>`; }).join("") + "</div>";
+    document.querySelectorAll("[data-go]").forEach(c => c.onclick = () => { view = {name:"detail",id:c.dataset.go}; render(); scrollTo(0,0); });
+  };
   const cards = () => {
     const list = Object.entries(data.locos).filter(([,l]) => (l.type+" "+l.number).toLowerCase().includes(q.toLowerCase()))
       .sort((a,b) => String(a[1].number).localeCompare(String(b[1].number),"vi",{numeric:true}));
     $("#cards").innerHTML = list.map(([id,l]) => { const m = history(id)[0], bad = m && hasBad(m,l.axles);
-      return `<div class="card ${bad?"warn":""}" data-id="${esc(id)}"><div class="row between"><b>${esc(l.type)} - ${esc(l.number)}</b><span>${bad?'<span class="tag">CẦN CHÚ Ý</span> ':""}${dueTag(m)}</span></div>${m?`<small>Đo ngày ${esc(dmy(m.date))||"(chưa ghi)"}</small>${table(m,l.axles)}${extra(m)}`:"<small>Chưa có số đo</small>"}</div>`; }).join("") || '<div class="card">Chưa có đầu máy nào.</div>';
+      return `<div class="card ${bad?"warn":""}" data-id="${esc(id)}"><div class="row between"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span><span>${bad?'<span class="tag">CẦN CHÚ Ý</span> ':""}${dueTag(id)}</span></div>${m?`<small>Đo ngày ${esc(dmy(m.date))||"(chưa ghi)"}</small>${table(m,l.axles)}${extra(m)}`:"<small>Chưa có số đo</small>"}${hoseInfo(hose(id))}</div>`; }).join("") || '<div class="card">Chưa có đầu máy nào.</div>';
     document.querySelectorAll("[data-id]").forEach(c => c.onclick = () => { view = {name:"detail",id:c.dataset.id}; render(); scrollTo(0,0); });
   };
-  cards();
+  cards(); quick();
+  $("#quick").onclick = () => { showQuick = !showQuick; quick(); };
   $("#q").oninput = e => { q = e.target.value; cards(); };
   $("#add").onclick = addLoco;
+  $("#jr").onclick = () => { view = {name:"journal"}; render(); scrollTo(0,0); };
   if ($("#imp")) { $("#imp").onclick = () => $("#file").click();
     $("#file").onchange = async e => { try { importData(JSON.parse(await e.target.files[0].text())); } catch(x) { alert("Không đọc được file dữ liệu."); } }; }
   $("#xl").onclick = () => exportExcel(Object.keys(data.locos));
@@ -160,15 +210,47 @@ function addLoco(){
 function renderDetail(){
   const id = view.id, l = data.locos[id], h = history(id).slice(0,KEEP);
   $("#app").innerHTML = `<div class="row between"><button class="sec" id="back">‹ Danh sách</button><button id="new">+ Nhập số đo</button></div>
-  <h2>${esc(l.type)} - ${esc(l.number)}</h2><p class="row"><button class="sec" id="xl">Xuất Excel lần gần nhất</button>${isAdmin()?'<button class="del" id="dl">Xóa đầu máy</button>':""}</p>
+  <h2 class="loco">${esc(l.type)} - ${esc(l.number)}</h2>
+  <div class="card">${hoseInfo(hose(id))}${dueTag(id)}</div>
   <small>Lịch sử ${h.length}/${KEEP} lần gần nhất</small>
-  ${h.map((m,i) => `<div class="card ${hasBad(m,l.axles)?"warn":""}"><b>${esc(dmy(m.date))||"Chưa ghi ngày"}${i===0?" (gần nhất)":""}</b>${table(m,l.axles)}${extra(m)}<small>Người nhập: ${esc(m.by)}</small>${canEdit(m)?`<p class="row"><button class="sec" data-ed="${esc(m.id)}">Sửa</button><button class="del" data-rm="${esc(m.id)}">Xóa</button></p>`:""}</div>`).join("")}`;
+  ${h.map((m,i) => `<div class="card ${hasBad(m,l.axles)?"warn":""}"><b>${esc(dmy(m.date))||"Chưa ghi ngày"}${i===0?" (gần nhất)":""}</b>${table(m,l.axles)}${extra(m)}<small>Người nhập: ${esc(m.by)}</small>${canEdit(m)?`<p class="row"><button class="sec" data-ed="${esc(m.id)}">Sửa</button><button class="del" data-rm="${esc(m.id)}">Xóa</button></p>`:""}</div>`).join("")}
+  <h3>📒 Nhật ký</h3><p><button id="nl">+ Ghi nhật ký</button></p>${logsOf(id).map(e=>logCard(id,e)).join("") || "<small>Chưa có nhật ký.</small>"}
+  <div class="foot"><button class="sec" id="xl">📤 Xuất Excel lần gần nhất</button>${isAdmin()?'<button class="del" id="dl">Xóa đầu máy</button>':""}</div>`;
   $("#back").onclick = () => { view={name:"list"}; render(); };
   $("#new").onclick = () => measureForm(id);
   $("#xl").onclick = () => exportExcel([id]);
-  if ($("#dl")) $("#dl").onclick = () => { if (confirm(`Xóa đầu máy ${l.number} và toàn bộ lịch sử?`)) { view={name:"list"}; write("measures/"+id,null); write("locos/"+id,null); } };
+  $("#nl").onclick = () => logForm(id);
+  bindLogs();
+  if ($("#dl")) $("#dl").onclick = () => { if (confirm(`Xóa đầu máy ${l.number} và toàn bộ lịch sử?`)) { view={name:"list"}; write("measures/"+id,null); if ((data.logs||{})[id]) write("logs/"+id,null); write("locos/"+id,null); } };
   document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => measureForm(id, b.dataset.ed));
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { if (confirm("Xóa lần đo này?")) write(`measures/${id}/${b.dataset.rm}`, null); });
+}
+function logCard(id,e,title){
+  return `<div class="card">${title?`<span class="loco">${esc(title)}</span><br>`:""}<b>${esc(dmy(e.date))} · ${esc(e.kind)}</b>${e.text?`<div>${esc(e.text)}</div>`:""}${e.hoseMade?`<div><small>Vòi mới SX: ${esc(dmy(full(e.hoseMade)))}</small></div>`:""}<small>Người ghi: ${esc(e.by)}</small>${canEdit(e)?`<p><button class="del" data-lrm="${esc(id)}/${esc(e.id)}">Xóa</button></p>`:""}</div>`;
+}
+function bindLogs(){ document.querySelectorAll("[data-lrm]").forEach(b => b.onclick = () => { if (confirm("Xóa dòng nhật ký này?")) write("logs/"+b.dataset.lrm, null); }); }
+function renderJournal(){
+  const all = Object.entries(data.locos).flatMap(([id,l]) => logsOf(id).map(e => ({id,l,e})))
+    .sort((a,b) => b.e.date.localeCompare(a.e.date) || b.e.createdAt - a.e.createdAt);
+  $("#app").innerHTML = `<p><button class="sec" id="back">‹ Danh sách</button></p><h3>📒 Nhật ký tất cả đầu máy</h3>${all.map(x=>logCard(x.id,x.e,x.l.type+" - "+x.l.number)).join("") || '<div class="card">Chưa có nhật ký. Mở một đầu máy rồi bấm "Ghi nhật ký".</div>'}`;
+  $("#back").onclick = () => { view = {name:"list"}; render(); };
+  bindLogs();
+}
+function logForm(id){
+  const l = data.locos[id]; view = {name:"form"};
+  $("#app").innerHTML = `<form class="card" id="f"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span><label>Ngày thực hiện</label><input type="date" id="date" required value="${today()}" max="${today()}">
+  <label>Công việc</label><select id="kd">${KINDS.map(k=>`<option>${k}</option>`).join("")}</select>
+  <div id="newhose" hidden><label>Ngày sản xuất vòi hãm mới</label><input type="date" id="hm"></div>
+  <small id="hint"></small><label>Nội dung</label><input id="tx" maxlength="300"><p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
+  const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
+  $("#kd").onchange = () => { const k = $("#kd").value; $("#newhose").hidden = k!=="Thay vòi hãm"; $("#hm").required = k==="Thay vòi hãm";
+    $("#hint").textContent = k==="Thay vòi hãm"||k==="Kiểm định vòi hãm" ? "Ngày thực hiện sẽ được tính là ngày kiểm định mới nhất." : ""; };
+  $("#cx").onclick = done;
+  $("#f").onsubmit = ev => { ev.preventDefault();
+    const kind = $("#kd").value, e = {date:$("#date").value, kind, text:$("#tx").value.trim(), uid:user.uid, by:user.email, createdAt:db?firebase.database.ServerValue.TIMESTAMP:Date.now()};
+    if (kind==="Thay vòi hãm") e.hoseMade = $("#hm").value;
+    if (kind==="Thay vòi hãm" || kind==="Kiểm định vòi hãm") e.hoseCheck = e.date;
+    view = {name:"detail",id}; write(`logs/${id}/${newKey()}`, e); done(); };
 }
 function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
 function measureForm(id, mid){
@@ -176,25 +258,24 @@ function measureForm(id, mid){
   const prev = old ? h[h.indexOf(h.find(m=>m.id===mid))+1] : h[0];
   const base = old || prev || {};
   view = {name:"form"};
+  const hs = old ? {made:full(old.hoseMade), check:full(old.hoseCheck)} : hose(id);
   let rows = "";
   for (let i=1;i<=l.axles;i++) rows += `<tr><th>${i}</th>${["t","p"].map(s=>`<td><input data-s="${s}" data-i="${i}" inputmode="decimal" value="${old&&val(old,s,i)!=null?fmt(val(old,s,i)):""}" placeholder="${val(prev,s,i)!=null?fmt(val(prev,s,i)):""}"></td>`).join("")}</tr>`;
-  $("#app").innerHTML = `<form class="card" id="f"><b>${esc(l.type)} - ${esc(l.number)}</b><label>Ngày đo</label><input type="date" id="date" required value="${esc(old?old.date:today())}">
+  $("#app").innerHTML = `<form class="card" id="f"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span><label>Ngày đo</label><input type="date" id="date" required value="${esc(old?old.date:today())}">
   <table><tr><th style="width:50px">Trục</th><th>T (lái tàu)</th><th>P (phụ lái)</th></tr>${rows}</table><small>Số mờ trong ô là lần đo trước.</small>
   <label>Đường kính bánh xe Φ (mm)</label><input id="dia" inputmode="decimal" value="${base.dia!=null?fmt(base.dia):""}">
-  <label>Vòi hãm: tháng sản xuất</label><input type="month" id="hm" value="${esc(base.hoseMade)}">
-  <label>Ngày kiểm định gần nhất</label><input type="date" id="hc" value="${esc(base.hoseCheck)}">
-  <label>Hạn kiểm định tiếp theo (tự tính +6 tháng, sửa được)</label><input type="date" id="hn" value="${esc(base.hoseNext)}">
+  <label>Ngày sản xuất vòi hãm (hạn dùng +30 tháng)</label><input type="date" id="hm" value="${esc(hs.made)}">
+  <label>Ngày kiểm định gần nhất (hạn +6 tháng)</label><input type="date" id="hc" value="${esc(hs.check)}">
   <label>Ghi chú</label><input id="note" maxlength="300" value="${esc(old?old.note:"")}">
   <p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
   const inputs = [...document.querySelectorAll("[data-s]")];
   const mark = x => x.classList.toggle("bad", isBad(+x.dataset.i, num(x.value)));
   inputs.forEach((x,k) => { mark(x); x.oninput = () => mark(x);
     x.onkeydown = e => { if (e.key==="Enter"){ e.preventDefault(); (inputs[k+1]||$("#dia")).focus(); } }; });
-  $("#hc").onchange = () => $("#hn").value = plus6($("#hc").value);
   const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
   $("#cx").onclick = done;
   $("#f").onsubmit = e => { e.preventDefault();
-    const m = {date:$("#date").value, t:{}, p:{}, dia:num($("#dia").value), hoseMade:$("#hm").value, hoseCheck:$("#hc").value, hoseNext:$("#hn").value, note:$("#note").value.trim(),
+    const m = {date:$("#date").value, t:{}, p:{}, dia:num($("#dia").value), hoseMade:$("#hm").value, hoseCheck:$("#hc").value, note:$("#note").value.trim(),
       uid: old?old.uid:user.uid, by: old?old.by:user.email, createdAt: old?old.createdAt:(db?firebase.database.ServerValue.TIMESTAMP:Date.now())};
     let count = 0, wrong = Number.isNaN(m.dia), odd = [];
     inputs.forEach(x => { const v = num(x.value); if (v==null) return; const {s,i} = x.dataset;
@@ -209,18 +290,18 @@ function measureForm(id, mid){
     prune(); done(); };
 }
 function exportExcel(ids){
-  const rows = ids.map(id => ({l:data.locos[id], m:history(id)[0]}))
+  const rows = ids.map(id => ({l:{...data.locos[id],id}, m:history(id)[0]}))
     .sort((a,b)=>String(a.l.number).localeCompare(String(b.l.number),"vi",{numeric:true}));
   if (!rows.some(x=>x.m)) return alert("Chưa có số đo để xuất.");
   if (typeof XLSX === "undefined") return alert("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi mở lại app.");
-  const head = ["STT","Số hiệu đầu máy","Ngày sản xuất","Ngày kiểm định gần nhất","Hạn kiểm định tiếp theo"];
+  const head = ["STT","Số hiệu đầu máy","Ngày sản xuất","Hạn sử dụng (30 tháng)","Ngày kiểm định gần nhất","Hạn kiểm định tiếp theo"];
   for (let i=1;i<=6;i++) head.push(`Trục ${i} (Tài - Phụ)`);
   head.push("Ngày KT","Φ bánh xe","Cảnh báo gờ","Ghi chú");
-  const aoa = [head, ...rows.map(({l,m},k) => { m = m || {}; const r = [k+1, Number(l.number)||l.number, dmy(m.hoseMade), dmy(m.hoseCheck), dmy(m.hoseNext)];
+  const aoa = [head, ...rows.map(({l,m},k) => { m = m || {}; const h = hose(l.id), r = [k+1, Number(l.number)||l.number, dmy(h.made), dmy(h.exp), dmy(h.check), dmy(h.next)];
     for (let i=1;i<=6;i++) { const t = val(m,"t",i), p = val(m,"p",i); r.push(i<=l.axles && (t!=null||p!=null) ? `${fmt(t)} - ${fmt(p)}` : ""); }
     r.push(dmy(m.date), m.dia ?? "", hasBad(m,l.axles)?"CẦN CHÚ Ý":"", m.note||""); return r; })];
   const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new();
-  ws["!cols"] = head.map((h,i)=>({wch:i===0?5:i<5?22:i<11?20:14}));
+  ws["!cols"] = head.map((h,i)=>({wch:i===0?5:i<6?22:i<12?20:14}));
   XLSX.utils.book_append_sheet(wb, ws, "Lan do gan nhat");
   XLSX.writeFile(wb, `GoBangDa_${today()}.xlsx`);
 }
@@ -236,10 +317,10 @@ async function start(){
   let refs = [];
   firebase.auth().onAuthStateChanged(u => {
     refs.forEach(r=>r.off()); refs = []; user = u; view = {name:"list"};
-    if (!u) { db = null; data = {locos:{},measures:{}}; ls.set(CACHE,data); return render(); }
+    if (!u) { db = null; data = {locos:{},measures:{},logs:{}}; ls.set(CACHE,data); return render(); }
     db = firebase.database();
     const got = {};
-    ["locos","measures"].forEach(k => { const r = db.ref(k); refs.push(r);
+    ["locos","measures","logs"].forEach(k => { const r = db.ref(k); refs.push(r);
       r.on("value", s => { data[k] = s.val() || {}; got[k] = true; ls.set(CACHE,data); if (got.locos && got.measures) prune(); render(); },
         e => alert("Không đọc được dữ liệu (tài khoản đã được cấp quyền chưa?): "+e.message)); });
     db.ref(".info/connected").on("value", s => { online = !!s.val(); if (online) prune(); render(); });
