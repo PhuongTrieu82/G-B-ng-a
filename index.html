@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b4f8a">
+<title>Quản Lý Gờ Băng Đa</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;background:#eef2f6;color:#17212b}
+header{position:sticky;top:0;background:#0b4f8a;color:#fff;padding:12px;z-index:2}
+header h1{font-size:18px;margin:0}
+#status{font-size:12px;opacity:.85}
+main{max-width:640px;margin:auto;padding:10px 10px 40px}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0002}
+.card.warn{border:2px solid #d32f2f}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+button{font:inherit;border:0;border-radius:8px;padding:10px 14px;background:#0b4f8a;color:#fff}
+button.sec{background:#dde6ef;color:#17212b}
+button.del{background:#fdecea;color:#b71c1c}
+input,select{font:inherit;width:100%;padding:9px;border:1px solid #b8c4d0;border-radius:8px;background:#fff}
+label{display:block;font-size:13px;color:#52606d;margin:8px 0 3px}
+table{width:100%;border-collapse:collapse;margin-top:8px;text-align:center}
+th,td{border:1px solid #d5dde5;padding:5px 2px;font-size:14px}
+th{background:#f3f6f9}
+td.bad{background:#d32f2f;color:#fff;font-weight:700}
+td input{text-align:center;padding:8px 2px;font-size:18px}
+td input.bad{background:#ffcdd2;border-color:#d32f2f}
+small{color:#65727f}
+.tag{background:#d32f2f;color:#fff;border-radius:6px;padding:2px 8px;font-size:12px}
+.grow{flex:1}
+</style>
+</head>
+<body>
+<header><div class="row between"><div><h1>Quản Lý Gờ Băng Đa</h1><div id="status"></div></div><button class="sec" id="logout" hidden>Thoát</button></div></header>
+<main id="app"></main>
+<script>
+/* ====== CẤU HÌNH: dán thông tin project Firebase mới vào đây ====== */
+const firebaseConfig = {
+  apiKey: "",
+  authDomain: "",
+  databaseURL: "",
+  projectId: "",
+  appId: ""
+};
+const ADMIN_EMAIL = "admin@example.com";
+/* ================================================================ */
+const WARN_LIMIT = 23, WARN_AXLES = [1,4], KEEP = 10;
+const TYPES = {D9E:4, D13E:6, D18E:6, D19E:6, "Khác":6};
+const DEMO = !firebaseConfig.apiKey;
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ls = { get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}} };
+const CACHE = DEMO ? "gbd-demo" : "gbd-cache";
+let data = Object.assign({locos:{},measures:{}}, ls.get(CACHE));
+let user = DEMO ? {uid:"demo",email:ADMIN_EMAIL} : null, db, view = {name:"list"}, q = "", online = DEMO;
+
+const isAdmin = () => user && user.email === ADMIN_EMAIL;
+const canEdit = m => isAdmin() || (m.uid === user.uid && Date.now() - m.createdAt < 30*60000);
+const history = id => Object.entries(data.measures[id] || {}).map(([k,v]) => ({...v,id:k}))
+  .sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+const dmy = d => d ? d.split("-").reverse().join("/") : "";
+const num = v => v === "" || v == null ? null : Number(String(v).replace(",","."));
+const fmt = v => v == null ? "–" : String(v).replace(".",",");
+const isBad = (axle,v) => WARN_AXLES.includes(axle) && v != null && v <= WARN_LIMIT;
+const val = (m,side,i) => m && m[side] ? m[side]["a"+i] ?? null : null;
+const hasBad = (m,n) => WARN_AXLES.some(i => i <= n && (isBad(i,val(m,"t",i)) || isBad(i,val(m,"p",i))));
+
+function newKey(){ return db ? db.ref().push().key : "k"+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+function write(path, value){
+  if (!DEMO && !db) return alert("Đang ngoại tuyến, chỉ xem được.");
+  if (db) return db.ref(path).set(value).catch(e => alert("Không lưu được lên mạng: " + e.message));
+  const p = path.split("/"), last = p.pop(); let o = data;
+  p.forEach(k => o = o[k] = o[k] || {});
+  if (value === null) delete o[last];
+  else { if (value.createdAt && typeof value.createdAt !== "number") value.createdAt = Date.now(); o[last] = value; }
+  ls.set(CACHE, data); render();
+}
+/* Chỉ giữ KEEP lần đo gần nhất. Việc xóa do máy admin thực hiện. */
+function prune(){
+  if (!isAdmin() || !online) return;
+  Object.keys(data.measures).forEach(id => history(id).slice(KEEP).forEach(m => write(`measures/${id}/${m.id}`, null)));
+}
+
+function table(m, n){
+  let h = "<table><tr><th>Trục</th>", t = "<tr><th>T</th>", p = "<tr><th>P</th>";
+  for (let i=1;i<=n;i++){
+    h += `<th>${i}</th>`;
+    t += `<td class="${isBad(i,val(m,"t",i))?"bad":""}">${fmt(val(m,"t",i))}</td>`;
+    p += `<td class="${isBad(i,val(m,"p",i))?"bad":""}">${fmt(val(m,"p",i))}</td>`;
+  }
+  return h+"</tr>"+t+"</tr>"+p+"</tr></table>";
+}
+function extra(m){
+  return `<div><small>Φ bánh xe: <b>${fmt(m.dia)}</b>${m.t1!=null?` · 1T: <b>${fmt(m.t1)}</b>`:""}<br>Vòi hãm SX: <b>${esc(dmy(m.hoseMade))||"–"}</b> · Kiểm định: <b>${esc(dmy(m.hoseCheck))||"–"}</b>${m.note?"<br>Ghi chú: "+esc(m.note):""}</small></div>`;
+}
+
+function render(){
+  $("#status").textContent = DEMO ? "Chế độ dùng thử (chỉ lưu trên máy này)" : (online ? "● Đã kết nối" : "○ Mất kết nối") + (user ? " · "+user.email : "");
+  $("#logout").hidden = DEMO || !user;
+  if (view.name === "form") return;           // không vẽ lại khi đang nhập
+  if (!user) return renderLogin();
+  view.name === "detail" && data.locos[view.id] ? renderDetail() : renderList();
+}
+function renderLogin(){
+  if ($("#lg")) return;
+  $("#app").innerHTML = `<form class="card" id="lg"><label>Email</label><input id="em" type="email" required><label>Mật khẩu</label><input id="pw" type="password" required><p><button>Đăng nhập</button></p></form>`;
+  $("#lg").onsubmit = e => { e.preventDefault(); firebase.auth().signInWithEmailAndPassword($("#em").value.trim(), $("#pw").value).catch(x => alert("Đăng nhập lỗi: "+x.message)); };
+}
+function renderList(){
+  view = {name:"list"};
+  $("#app").innerHTML = `<div class="row"><input class="grow" style="width:auto" id="q" placeholder="Tìm số hiệu đầu máy" inputmode="numeric" value="${esc(q)}"><button id="add">+ Đầu máy</button></div>
+  <p><button class="sec" id="xl">Xuất Excel (lần đo gần nhất)</button></p><div id="cards"></div>`;
+  const cards = () => {
+    const list = Object.entries(data.locos).filter(([,l]) => (l.type+" "+l.number).toLowerCase().includes(q.toLowerCase()))
+      .sort((a,b) => String(a[1].number).localeCompare(String(b[1].number),"vi",{numeric:true}));
+    $("#cards").innerHTML = list.map(([id,l]) => { const m = history(id)[0], bad = m && hasBad(m,l.axles);
+      return `<div class="card ${bad?"warn":""}" data-id="${esc(id)}"><div class="row between"><b>${esc(l.type)} - ${esc(l.number)}</b>${bad?'<span class="tag">CẦN CHÚ Ý</span>':""}</div>${m?`<small>Đo ngày ${esc(dmy(m.date))}</small>${table(m,l.axles)}${extra(m)}`:"<small>Chưa có số đo</small>"}</div>`; }).join("") || '<div class="card">Chưa có đầu máy nào.</div>';
+    document.querySelectorAll("[data-id]").forEach(c => c.onclick = () => { view = {name:"detail",id:c.dataset.id}; render(); scrollTo(0,0); });
+  };
+  cards();
+  $("#q").oninput = e => { q = e.target.value; cards(); };
+  $("#add").onclick = addLoco;
+  $("#xl").onclick = () => exportExcel(Object.keys(data.locos));
+}
+function addLoco(){
+  view = {name:"form"};
+  $("#app").innerHTML = `<form class="card" id="f"><b>Thêm đầu máy</b><label>Loại</label><select id="ty">${Object.keys(TYPES).map(t=>`<option value="${t}">${t} (${TYPES[t]} trục)</option>`).join("")}</select>
+  <label>Số hiệu</label><input id="no" required inputmode="numeric" maxlength="20"><p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
+  $("#cx").onclick = () => { view={name:"list"}; render(); };
+  $("#f").onsubmit = e => { e.preventDefault();
+    const type = $("#ty").value, number = $("#no").value.trim(); if (!number) return;
+    if (Object.values(data.locos).some(l => l.type===type && l.number===number)) return alert("Đầu máy này đã có.");
+    const id = newKey(); view = {name:"detail",id};
+    write("locos/"+id, {type, number, axles:TYPES[type]}); };
+}
+function renderDetail(){
+  const id = view.id, l = data.locos[id], h = history(id).slice(0,KEEP);
+  $("#app").innerHTML = `<div class="row between"><button class="sec" id="back">‹ Danh sách</button><button id="new">+ Nhập số đo</button></div>
+  <h2>${esc(l.type)} - ${esc(l.number)}</h2><p class="row"><button class="sec" id="xl">Xuất Excel lần gần nhất</button>${isAdmin()?'<button class="del" id="dl">Xóa đầu máy</button>':""}</p>
+  <small>Lịch sử ${h.length}/${KEEP} lần gần nhất</small>
+  ${h.map((m,i) => `<div class="card ${hasBad(m,l.axles)?"warn":""}"><b>${esc(dmy(m.date))}${i===0?" (gần nhất)":""}</b>${table(m,l.axles)}${extra(m)}<small>Người nhập: ${esc(m.by)}</small>${canEdit(m)?`<p class="row"><button class="sec" data-ed="${esc(m.id)}">Sửa</button><button class="del" data-rm="${esc(m.id)}">Xóa</button></p>`:""}</div>`).join("")}`;
+  $("#back").onclick = () => { view={name:"list"}; render(); };
+  $("#new").onclick = () => measureForm(id);
+  $("#xl").onclick = () => exportExcel([id]);
+  if ($("#dl")) $("#dl").onclick = () => { if (confirm(`Xóa đầu máy ${l.number} và toàn bộ lịch sử?`)) { view={name:"list"}; write("measures/"+id,null); write("locos/"+id,null); } };
+  document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => measureForm(id, b.dataset.ed));
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { if (confirm("Xóa lần đo này?")) write(`measures/${id}/${b.dataset.rm}`, null); });
+}
+function today(){ const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+function measureForm(id, mid){
+  const l = data.locos[id], h = history(id), old = mid ? h.find(m=>m.id===mid) : null;
+  const prev = old ? h[h.indexOf(h.find(m=>m.id===mid))+1] : h[0];
+  const base = old || prev || {};
+  view = {name:"form"};
+  let rows = "";
+  for (let i=1;i<=l.axles;i++) rows += `<tr><th>${i}</th>${["t","p"].map(s=>`<td><input data-s="${s}" data-i="${i}" inputmode="decimal" value="${old&&val(old,s,i)!=null?fmt(val(old,s,i)):""}" placeholder="${val(prev,s,i)!=null?fmt(val(prev,s,i)):""}"></td>`).join("")}</tr>`;
+  $("#app").innerHTML = `<form class="card" id="f"><b>${esc(l.type)} - ${esc(l.number)}</b><label>Ngày đo</label><input type="date" id="date" required value="${esc(old?old.date:today())}">
+  <table><tr><th style="width:50px">Trục</th><th>T (lái tàu)</th><th>P (phụ lái)</th></tr>${rows}</table><small>Số mờ trong ô là lần đo trước.</small>
+  <label>Đường kính bánh xe Φ (mm)</label><input id="dia" inputmode="decimal" value="${base.dia!=null?fmt(base.dia):""}">
+  <label>1T (nếu có ghi trên phiếu)</label><input id="t1" inputmode="decimal" value="${base.t1!=null?fmt(base.t1):""}">
+  <label>Vòi hãm: tháng sản xuất</label><input type="month" id="hm" value="${esc(base.hoseMade)}">
+  <label>Kiểm định gần nhất</label><input type="month" id="hc" value="${esc(base.hoseCheck)}">
+  <label>Ghi chú</label><input id="note" maxlength="300" value="${esc(old?old.note:"")}">
+  <p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
+  const inputs = [...document.querySelectorAll("[data-s]")];
+  const mark = x => x.classList.toggle("bad", isBad(+x.dataset.i, num(x.value)));
+  inputs.forEach((x,k) => { mark(x); x.oninput = () => mark(x);
+    x.onkeydown = e => { if (e.key==="Enter"){ e.preventDefault(); (inputs[k+1]||$("#dia")).focus(); } }; });
+  const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
+  $("#cx").onclick = done;
+  $("#f").onsubmit = e => { e.preventDefault();
+    const m = {date:$("#date").value, t:{}, p:{}, dia:num($("#dia").value), t1:num($("#t1").value), hoseMade:$("#hm").value, hoseCheck:$("#hc").value, note:$("#note").value.trim(),
+      uid: old?old.uid:user.uid, by: old?old.by:user.email, createdAt: old?old.createdAt:(db?firebase.database.ServerValue.TIMESTAMP:Date.now())};
+    let count = 0, wrong = [m.dia,m.t1].some(Number.isNaN), odd = [];
+    inputs.forEach(x => { const v = num(x.value); if (v==null) return; const {s,i} = x.dataset;
+      if (Number.isNaN(v) || v<=0 || v>100) wrong = true; else { m[s]["a"+i] = v; count++;
+        const o = val(prev,s,+i); if (o!=null && Math.abs(v-o)>3) odd.push(`${i}${s.toUpperCase()}: ${fmt(o)} → ${fmt(v)}`); } });
+    if (wrong) return alert("Có ô nhập sai số.");
+    if (!count) return alert("Chưa nhập số đo nào.");
+    if (count < l.axles*2 && !confirm(`Mới nhập ${count}/${l.axles*2} ô. Vẫn lưu?`)) return;
+    if (odd.length && !confirm("Chênh trên 3 mm so với lần trước:\n"+odd.join("\n")+"\nSố đã đúng?")) return;
+    view = {name:"detail",id};
+    write(`measures/${id}/${mid||newKey()}`, m);
+    prune(); done(); };
+}
+function exportExcel(ids){
+  const rows = ids.map(id => ({l:data.locos[id], m:history(id)[0]})).filter(x=>x.m)
+    .sort((a,b)=>String(a.l.number).localeCompare(String(b.l.number),"vi",{numeric:true}));
+  if (!rows.length) return alert("Chưa có số đo để xuất.");
+  if (typeof XLSX === "undefined") return alert("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi mở lại app.");
+  const head = ["Loại","Số hiệu","Ngày đo"];
+  for (let i=1;i<=6;i++) head.push(i+"T", i+"P");
+  head.push("Φ bánh xe","1T (phiếu)","Vòi hãm SX","Kiểm định","Cảnh báo","Ghi chú");
+  const aoa = [head, ...rows.map(({l,m}) => { const r = [l.type, l.number, dmy(m.date)];
+    for (let i=1;i<=6;i++) r.push(i<=l.axles?val(m,"t",i):"", i<=l.axles?val(m,"p",i):"");
+    r.push(m.dia, m.t1, dmy(m.hoseMade), dmy(m.hoseCheck), hasBad(m,l.axles)?"CẦN CHÚ Ý":"", m.note||""); return r; })];
+  const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new();
+  ws["!cols"] = head.map((h,i)=>({wch:i<3?11:i<15?6:14}));
+  XLSX.utils.book_append_sheet(wb, ws, "Lan do gan nhat");
+  XLSX.writeFile(wb, `GoBangDa_${today()}.xlsx`);
+}
+function load(src){ return new Promise((ok,no)=>{ const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
+async function start(){
+  render();
+  load("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js").catch(()=>{});
+  if (DEMO) return;
+  const g = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
+  try { await load(g+"app-compat.js"); await load(g+"auth-compat.js"); await load(g+"database-compat.js"); }
+  catch(e){ user = {uid:"",email:"(ngoại tuyến, chỉ xem)"}; view={name:"list"}; return render(); }
+  firebase.initializeApp(firebaseConfig);
+  let refs = [];
+  firebase.auth().onAuthStateChanged(u => {
+    refs.forEach(r=>r.off()); refs = []; user = u; view = {name:"list"};
+    if (!u) { db = null; data = {locos:{},measures:{}}; ls.set(CACHE,data); return render(); }
+    db = firebase.database();
+    const got = {};
+    ["locos","measures"].forEach(k => { const r = db.ref(k); refs.push(r);
+      r.on("value", s => { data[k] = s.val() || {}; got[k] = true; ls.set(CACHE,data); if (got.locos && got.measures) prune(); render(); },
+        e => alert("Không đọc được dữ liệu (tài khoản đã được cấp quyền chưa?): "+e.message)); });
+    db.ref(".info/connected").on("value", s => { online = !!s.val(); if (online) prune(); render(); });
+    render();
+  });
+}
+$("#logout").onclick = () => firebase.auth().signOut();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+start();
+</script>
+</body>
+</html>

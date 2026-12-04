@@ -1,0 +1,18 @@
+CÀI ĐẶT APP GỜ BĂNG ĐA v1.0
+
+Dùng thử: chưa điền apiKey thì app chạy chế độ dùng thử, chỉ lưu trên máy. Dữ liệu thử KHÔNG chuyển lên Firebase.
+
+1. console.firebase.google.com > Add project (project mới).
+2. Authentication > Sign-in method > bật Email/Password. Tab Users > Add user cho admin và từng người nhập.
+3. Realtime Database > Create database (chọn Singapore, locked mode).
+4. Project settings > Your apps > Web (</>) > copy apiKey, authDomain, databaseURL, projectId, appId
+   dán vào đầu phần script trong index.html. Sửa ADMIN_EMAIL thành email admin.
+5. Mở firebase-rules.json, thay TẤT CẢ admin@example.com bằng email admin (chữ thường),
+   dán vào Realtime Database > Rules > Publish.
+6. Cấp quyền cho người nhập: Realtime Database > Data, tạo  members > (User UID của người đó) = true  (kiểu boolean).
+7. Đưa các file index.html, sw.js, manifest.json, icon-192.png, icon-512.png lên GitHub Pages (cùng thư mục gốc, repo mới).
+8. Authentication > Settings > Authorized domains: thêm tên-của-bạn.github.io
+9. Mở link bằng Chrome Android > Thêm vào màn hình chính.
+
+Lưu ý: lần đo thứ 11 trở đi bị xóa hẳn khi máy admin mở app (người khác chỉ thấy 10 lần gần nhất).
+Mất mạng: xem được số liệu đã tải; nên nhập khi có mạng, vì dữ liệu chưa gửi sẽ mất nếu đóng app.
