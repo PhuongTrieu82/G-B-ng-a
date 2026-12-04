@@ -1,4 +1,4 @@
-CÀI ĐẶT APP GỜ BĂNG ĐA v1.0
+CÀI ĐẶT APP GỜ BĂNG ĐA v1.1
 
 Dùng thử: chưa điền apiKey thì app chạy chế độ dùng thử, chỉ lưu trên máy. Dữ liệu thử KHÔNG chuyển lên Firebase.
 
@@ -16,3 +16,5 @@ Dùng thử: chưa điền apiKey thì app chạy chế độ dùng thử, chỉ
 
 Lưu ý: lần đo thứ 11 trở đi bị xóa hẳn khi máy admin mở app (người khác chỉ thấy 10 lần gần nhất).
 Mất mạng: xem được số liệu đã tải; nên nhập khi có mạng, vì dữ liệu chưa gửi sẽ mất nếu đóng app.
+
+NẠP DỮ LIỆU: đăng nhập admin > Nạp dữ liệu > chọn du-lieu-ban-dau.json. KHÔNG đưa file này lên GitHub.
