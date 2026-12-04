@@ -58,6 +58,7 @@ main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 .bar button{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;font-size:12px;background:#e3f2fd;color:#0d47a1}
 .bar button i{font-style:normal;font-size:20px;line-height:1.2}
 .bar button.on{background:#1976d2;color:#fff}
+td input.chg{background:#fff8d6;border:2px solid #f9a825;font-weight:700}
 </style>
 </head>
 <body>
@@ -99,7 +100,7 @@ function addMonths(d,n){ d = full(d); if (!d) return ""; const [y,mo,day] = d.sp
 const logsOf = id => Object.entries((data.logs||{})[id] || {}).map(([k,v]) => ({...v,id:k})).sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 /* Vòi hãm hiện tại: lấy giá trị ghi nhận mới nhất từ lần đo và nhật ký; hạn tự tính */
 function hose(id){
-  const src = [...logsOf(id), ...history(id).slice(0,1)].sort((a,b) => (b.date||"").localeCompare(a.date||""));
+  const src = [...logsOf(id), ...history(id)].sort((a,b) => (b.date||"").localeCompare(a.date||"") || b.createdAt - a.createdAt);
   const pick = k => full((src.find(x => x[k]) || {})[k]), made = pick("hoseMade"), check = pick("hoseCheck");
   return {made, check, exp:addMonths(made,LIFE_MONTHS), next:addMonths(check,CHECK_MONTHS)};
 }
@@ -217,17 +218,19 @@ function renderDetail(){
   const id = view.id, l = data.locos[id], h = history(id).slice(0,KEEP);
   $("#app").innerHTML = `<div class="row between"><button class="sec" id="back">‹ Danh sách</button><button id="new">+ Nhập số đo</button></div>
   <h2 class="loco">${esc(l.type)} - ${esc(l.number)}</h2>
-  <div class="card">${hoseInfo(hose(id))}${dueTag(id)}</div>
+  <div class="card">${hoseInfo(hose(id))}${dueTag(id)}<p><button class="sec" id="eh">✏️ Sửa date vòi hãm</button></p></div>
   <small>Lịch sử ${h.length}/${KEEP} lần gần nhất</small>
   ${h.map((m,i) => `<div class="card ${hasBad(m,l.axles)?"warn":""}"><b>${esc(dmy(m.date))||"Chưa ghi ngày"}${i===0?" (gần nhất)":""}</b>${table(m,l.axles)}${extra(m)}<small>Người nhập: ${esc(m.by)}</small>${canEdit(m)?`<p class="row"><button class="sec" data-ed="${esc(m.id)}">Sửa</button><button class="del" data-rm="${esc(m.id)}">Xóa</button></p>`:""}</div>`).join("")}
   <h3>📒 Nhật ký</h3><p><button id="nl">+ Ghi nhật ký</button></p>${logsOf(id).map(e=>logCard(id,e)).join("") || "<small>Chưa có nhật ký.</small>"}
   ${isAdmin()?'<div class="foot"><button class="del" id="dl">Xóa đầu máy</button></div>':""}
-  <nav class="bar"><button id="new2"><i>✏️</i>Nhập số đo</button><button id="nl2"><i>📒</i>Ghi nhật ký</button><button id="xl"><i>📤</i>Xuất Excel</button></nav>`;
+  <nav class="bar"><button id="new2"><i>✏️</i>Nhập số đo</button><button id="sw"><i>🔄</i>Đảo trục</button><button id="nl2"><i>📒</i>Ghi nhật ký</button><button id="xl"><i>📤</i>Xuất Excel</button></nav>`;
   $("#back").onclick = () => { view={name:"list"}; render(); };
   $("#new").onclick = $("#new2").onclick = () => { measureForm(id); scrollTo(0,0); };
   $("#xl").onclick = () => exportExcel([id]);
   $("#nl").onclick = $("#nl2").onclick = () => { logForm(id); scrollTo(0,0); };
   bindLogs();
+  $("#eh").onclick = () => { hoseForm(id); scrollTo(0,0); };
+  $("#sw").onclick = () => { swapForm(id); scrollTo(0,0); };
   if ($("#dl")) $("#dl").onclick = () => { if (confirm(`Xóa đầu máy ${l.number} và toàn bộ lịch sử?`)) { view={name:"list"}; write("measures/"+id,null); if ((data.logs||{})[id]) write("logs/"+id,null); write("locos/"+id,null); } };
   document.querySelectorAll("[data-ed]").forEach(b => b.onclick = () => measureForm(id, b.dataset.ed));
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { if (confirm("Xóa lần đo này?")) write(`measures/${id}/${b.dataset.rm}`, null); });
@@ -242,6 +245,52 @@ function renderJournal(){
   $("#app").innerHTML = `<p><button class="sec" id="back">‹ Danh sách</button></p><h3>📒 Nhật ký tất cả đầu máy</h3>${all.map(x=>logCard(x.id,x.e,x.l.type+" - "+x.l.number)).join("") || '<div class="card">Chưa có nhật ký. Mở một đầu máy rồi bấm "Ghi nhật ký".</div>'}`;
   $("#back").onclick = () => { view = {name:"list"}; render(); };
   bindLogs();
+}
+const stamp = () => db ? firebase.database.ServerValue.TIMESTAMP : Date.now();
+function addLog(id, e){ write(`logs/${id}/${newKey()}`, {...e, uid:user.uid, by:user.email, createdAt:stamp()}); }
+function hoseForm(id){
+  const l = data.locos[id], h = hose(id); view = {name:"form"};
+  $("#app").innerHTML = `<form class="card" id="f"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span>
+  <label>Ngày sản xuất vòi hãm (hạn dùng +30 tháng)</label><input type="date" id="hm" value="${esc(h.made)}">
+  <label>Ngày kiểm định gần nhất (hạn +6 tháng)</label><input type="date" id="hc" value="${esc(h.check)}">
+  <p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p><small>Thay đổi được ghi vào nhật ký.</small></form>`;
+  const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
+  $("#cx").onclick = done;
+  $("#f").onsubmit = ev => { ev.preventDefault();
+    const made = $("#hm").value, check = $("#hc").value;
+    if (made === h.made && check === h.check) return done();
+    if ((h.made && !made) || (h.check && !check)) return alert("Không để trống ngày đã có.");
+    const text = [made!==h.made && `SX: ${dmy(h.made)||"trống"} → ${dmy(made)}`, check!==h.check && `Kiểm định: ${dmy(h.check)||"trống"} → ${dmy(check)}`].filter(Boolean).join("; ");
+    view = {name:"detail",id}; addLog(id, {date:today(), kind:"Sửa date vòi hãm", text, hoseMade:made, hoseCheck:check}); done(); };
+}
+function swapForm(id){
+  const l = data.locos[id], last = history(id)[0];
+  if (!last) return alert("Chưa có số đo để đảo.");
+  view = {name:"form"};
+  const opts = sel => Array.from({length:l.axles},(_,k)=>`<option value="${k+1}" ${k+1===sel?"selected":""}>Trục ${k+1}</option>`).join("");
+  $("#app").innerHTML = `<form class="card" id="f"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span> <b>· Đảo trục</b>
+  <label>Ngày đảo</label><input type="date" id="date" required value="${today()}" min="${esc(last.date)}" max="${today()}">
+  <div class="row"><div class="grow"><label>Trục thứ nhất</label><select id="x">${opts(1)}</select></div><div class="grow"><label>Trục thứ hai</label><select id="y">${opts(2)}</select></div></div>
+  <label><input type="checkbox" id="flip" style="width:auto"> Đổi luôn bên T ↔ P (trục bị quay đầu)</label>
+  <label>Ghi chú</label><input id="note" maxlength="200">
+  <p><b>Kết quả sau khi đảo</b></p><div id="pv"></div><p class="row"><button>🔄 Đảo và lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
+  const swapped = () => { const x = +$("#x").value, y = +$("#y").value, flip = $("#flip").checked, r = {t:{},p:{}};
+    for (let i=1;i<=l.axles;i++) { const from = i===x ? y : i===y ? x : i, turn = flip && from!==i;
+      ["t","p"].forEach(side => { const v = val(last, turn ? (side==="t"?"p":"t") : side, from); if (v!=null) r[side]["a"+i] = v; }); }
+    return {x,y,flip,r}; };
+  const show = () => { const {x,y,r} = swapped(); $("#pv").innerHTML = x===y ? '<span class="tag">Chọn 2 trục khác nhau</span>' : table(r,l.axles); };
+  ["#x","#y","#flip"].forEach(k => $(k).onchange = show); show();
+  const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
+  $("#cx").onclick = done;
+  $("#f").onsubmit = ev => { ev.preventDefault();
+    const {x,y,flip,r} = swapped(); if (x===y) return alert("Chọn 2 trục khác nhau.");
+    if (!confirm(`Đảo trục ${x} với trục ${y} và lưu?`)) return;
+    const date = $("#date").value, h = hose(id), extraNote = $("#note").value.trim();
+    const text = `Đảo trục ${x} ↔ ${y}${flip?" (đổi bên T ↔ P)":""}${extraNote?". "+extraNote:""}`;
+    view = {name:"detail",id};
+    write(`measures/${id}/${newKey()}`, {date, t:r.t, p:r.p, dia:last.dia ?? null, hoseMade:h.made, hoseCheck:h.check, note:text, uid:user.uid, by:user.email, createdAt:stamp()});
+    addLog(id, {date, kind:"Đảo trục", text});
+    prune(); done(); };
 }
 function logForm(id){
   const l = data.locos[id]; view = {name:"form"};
@@ -267,22 +316,20 @@ function measureForm(id, mid){
   view = {name:"form"};
   const hs = old ? {made:full(old.hoseMade), check:full(old.hoseCheck)} : hose(id);
   let rows = "";
-  for (let i=1;i<=l.axles;i++) rows += `<tr><th>${i}</th>${["t","p"].map(s=>`<td><input data-s="${s}" data-i="${i}" inputmode="decimal" value="${old&&val(old,s,i)!=null?fmt(val(old,s,i)):""}" placeholder="${val(prev,s,i)!=null?fmt(val(prev,s,i)):""}"></td>`).join("")}</tr>`;
+  for (let i=1;i<=l.axles;i++) rows += `<tr><th>${i}</th>${["t","p"].map(s=>`<td><input data-s="${s}" data-i="${i}" inputmode="decimal" value="${val(base,s,i)!=null?fmt(val(base,s,i)):""}" data-was="${val(base,s,i)!=null?fmt(val(base,s,i)):""}"></td>`).join("")}</tr>`;
   $("#app").innerHTML = `<form class="card" id="f"><span class="loco">${esc(l.type)} - ${esc(l.number)}</span><label>Ngày đo</label><input type="date" id="date" required value="${esc(old?old.date:today())}">
-  <table><tr><th style="width:50px">Trục</th><th>T (lái tàu)</th><th>P (phụ lái)</th></tr>${rows}</table><small>Số mờ trong ô là lần đo trước.</small>
+  <table><tr><th style="width:50px">Trục</th><th>T (lái tàu)</th><th>P (phụ lái)</th></tr>${rows}</table><small>Số cũ đã điền sẵn, chỉ sửa ô nào thay đổi (ô đã sửa có nền vàng).</small>
   <label>Đường kính bánh xe Φ (mm)</label><input id="dia" inputmode="decimal" value="${base.dia!=null?fmt(base.dia):""}">
-  <label>Ngày sản xuất vòi hãm (hạn dùng +30 tháng)</label><input type="date" id="hm" value="${esc(hs.made)}">
-  <label>Ngày kiểm định gần nhất (hạn +6 tháng)</label><input type="date" id="hc" value="${esc(hs.check)}">
   <label>Ghi chú</label><input id="note" maxlength="300" value="${esc(old?old.note:"")}">
   <p class="row"><button>Lưu</button><button type="button" class="sec" id="cx">Hủy</button></p></form>`;
   const inputs = [...document.querySelectorAll("[data-s]")];
-  const mark = x => x.classList.toggle("bad", isBad(+x.dataset.i, num(x.value)));
-  inputs.forEach((x,k) => { mark(x); x.oninput = () => mark(x);
+  const mark = x => { x.classList.toggle("bad", isBad(+x.dataset.i, num(x.value))); x.classList.toggle("chg", num(x.value) !== num(x.dataset.was)); };
+  inputs.forEach((x,k) => { mark(x); x.oninput = () => mark(x); x.onfocus = () => x.select();
     x.onkeydown = e => { if (e.key==="Enter"){ e.preventDefault(); (inputs[k+1]||$("#dia")).focus(); } }; });
   const done = () => { view={name:"detail",id}; render(); scrollTo(0,0); };
   $("#cx").onclick = done;
   $("#f").onsubmit = e => { e.preventDefault();
-    const m = {date:$("#date").value, t:{}, p:{}, dia:num($("#dia").value), hoseMade:$("#hm").value, hoseCheck:$("#hc").value, note:$("#note").value.trim(),
+    const m = {date:$("#date").value, t:{}, p:{}, dia:num($("#dia").value), hoseMade:hs.made, hoseCheck:hs.check, note:$("#note").value.trim(),
       uid: old?old.uid:user.uid, by: old?old.by:user.email, createdAt: old?old.createdAt:(db?firebase.database.ServerValue.TIMESTAMP:Date.now())};
     let count = 0, wrong = Number.isNaN(m.dia), odd = [];
     inputs.forEach(x => { const v = num(x.value); if (v==null) return; const {s,i} = x.dataset;
