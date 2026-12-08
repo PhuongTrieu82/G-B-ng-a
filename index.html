@@ -53,17 +53,19 @@ h2.loco{font-size:24px;margin:14px 0 8px}
 .foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:14px;border-top:1px dashed #b8cde0}
 .foot button{flex:1}
 
-main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+main{padding-bottom:0}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;justify-content:center;gap:6px;background:#fff;padding:8px 8px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -3px 12px #0d47a126}
 .bar button{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;font-size:12px;background:#e3f2fd;color:#0d47a1}
 .bar button i{font-style:normal;font-size:20px;line-height:1.2}
 .bar button.on{background:#1976d2;color:#fff}
 td input.chg{background:#fff8d6;border:2px solid #f9a825;font-weight:700}
+.copy{text-align:center;color:#65727f;font-size:12px;margin:22px 0 0}
 </style>
 </head>
 <body>
 <header><div class="row between"><div><h1>Quản Lý Gờ Băng Đa</h1><div id="status"></div></div><button class="sec" id="logout" hidden>Thoát</button></div></header>
 <main id="app"></main>
+<div class="copy" style="max-width:640px;margin:auto;padding:0 10px 110px">© Bản quyền thuộc về Triệu Việt Phương</div>
 <script>
 /* ====== CẤU HÌNH: dán thông tin project Firebase mới vào đây ====== */
 const firebaseConfig = {
@@ -93,7 +95,7 @@ const history = id => Object.entries(data.measures[id] || {}).map(([k,v]) => ({.
   .sort((a,b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 const dmy = d => d ? d.split("-").reverse().join("/") : "";
 const daysLeft = d => d ? Math.round((Date.parse(d) - Date.parse(today())) / 86400000) : null;
-const WARN_DAYS = 15, LIFE_MONTHS = 30, CHECK_MONTHS = 6;
+const STALE_DAYS = 30, WARN_DAYS = 15, LIFE_MONTHS = 30, CHECK_MONTHS = 6;
 const KINDS = ["Tiện bánh","Đắp gờ","Thay băng đa","Thay vòi hãm","Kiểm định vòi hãm","Khác"];
 const full = d => d && d.length === 7 ? d + "-01" : d || "";
 function addMonths(d,n){ d = full(d); if (!d) return ""; const [y,mo,day] = d.split("-").map(Number), last = new Date(Date.UTC(y,mo+n,0)).getUTCDate(); return new Date(Date.UTC(y,mo+n-1,Math.min(day,last))).toISOString().slice(0,10); }
@@ -105,8 +107,9 @@ function hose(id){
   return {made, check, exp:addMonths(made,LIFE_MONTHS), next:addMonths(check,CHECK_MONTHS)};
 }
 const due = d => { const n = daysLeft(d); return n==null || n>WARN_DAYS ? "" : n<0 ? "over" : "soon"; };
+const stale = id => { const m = history(id)[0]; if (!m || !m.date) return true; return -daysLeft(m.date) > STALE_DAYS; };
 function dueTag(id){ const h = hose(id), k = due(h.next), e = due(h.exp);
-  return [k && (k==="over"?"QUÁ HẠN KĐ":"SẮP HẠN KĐ"), e && (e==="over"?"VÒI HẾT HẠN SD":"VÒI SẮP HẾT HẠN")].filter(Boolean).map(t=>`<span class="tag">${t}</span>`).join(" "); }
+  return [stale(id) && (history(id)[0] ? `QUÁ ${STALE_DAYS} NGÀY CHƯA ĐO` : "CHƯA CÓ SỐ ĐO"), k && (k==="over"?"QUÁ HẠN KĐ":"SẮP HẠN KĐ"), e && (e==="over"?"VÒI HẾT HẠN SD":"VÒI SẮP HẾT HẠN")].filter(Boolean).map(t=>`<span class="tag">${t}</span>`).join(" "); }
 function hoseInfo(h){ const c = (d) => due(d) ? `<b class="tag">${dmy(d)}</b>` : `<b>${dmy(d)||"–"}</b>`;
   return `<div><small>Vòi hãm SX: <b>${dmy(h.made)||"–"}</b> → hạn dùng: ${c(h.exp)}<br>Kiểm định: <b>${dmy(h.check)||"–"}</b> → hạn KĐ: ${c(h.next)}</small></div>`; }
 const num = v => v === "" || v == null ? null : Number(String(v).replace(",","."));
@@ -169,7 +172,8 @@ function renderList(){
       ["Quá hạn kiểm định vòi hãm", x=>due(x.h.next)==="over"],
       ["Sắp hạn kiểm định (15 ngày)", x=>due(x.h.next)==="soon"],
       ["Vòi hãm hết hạn sử dụng (30 tháng)", x=>due(x.h.exp)==="over"],
-      ["Vòi hãm sắp hết hạn (15 ngày)", x=>due(x.h.exp)==="soon"]];
+      ["Vòi hãm sắp hết hạn (15 ngày)", x=>due(x.h.exp)==="soon"],
+      ["Quá 30 ngày chưa đo mới", x=>stale(x.id)]];
     $("#qp").innerHTML = '<div class="card">' + groups.map(([name,f]) => { const g = all.filter(f);
       return `<span class="tag">${name} (${g.length})</span><div class="chips">${g.map(x=>`<button data-go="${esc(x.id)}">${esc(x.l.number)}</button>`).join("") || "<small>Không có</small>"}</div>`; }).join("") + "</div>";
     document.querySelectorAll("[data-go]").forEach(c => c.onclick = () => { view = {name:"detail",id:c.dataset.go}; render(); scrollTo(0,0); });
