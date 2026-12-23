@@ -347,26 +347,59 @@ function measureForm(id, mid){
     write(`measures/${id}/${mid||newKey()}`, m);
     prune(); done(); };
 }
-function exportExcel(ids){
+async function exportExcel(ids){
   const rows = ids.map(id => ({l:{...data.locos[id],id}, m:history(id)[0]}))
     .sort((a,b)=>String(a.l.number).localeCompare(String(b.l.number),"vi",{numeric:true}));
   if (!rows.some(x=>x.m)) return alert("Chưa có số đo để xuất.");
-  if (typeof XLSX === "undefined") return alert("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi mở lại app.");
+  if (typeof ExcelJS === "undefined") return alert("Chưa tải được thư viện Excel, hãy kiểm tra mạng rồi mở lại app.");
+  const RED = "FFD32F2F", line = {style:"thin",color:{argb:"FFC9BFA6"}}, box = {top:line,left:line,bottom:line,right:line};
+  const fill = c => ({type:"pattern",pattern:"solid",fgColor:{argb:c}});
+  const font = (o={}) => ({name:"Times New Roman",size:12,...o});
+  const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet("Lan do gan nhat", {
+    views:[{state:"frozen",xSplit:2,ySplit:3}],
+    pageSetup:{paperSize:9,orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:"3:3",horizontalCentered:true,
+      margins:{left:.25,right:.25,top:.4,bottom:.5,header:.2,footer:.2}}});
+  ws.headerFooter.oddFooter = "&CTrang &P/&N";
   const head = ["STT","Số hiệu đầu máy","Ngày sản xuất","Hạn sử dụng (30 tháng)","Ngày kiểm định gần nhất","Hạn kiểm định tiếp theo"];
-  for (let i=1;i<=6;i++) head.push(`Trục ${i} (Tài - Phụ)`);
-  head.push("Ngày KT","Φ bánh xe","Cảnh báo gờ","Ghi chú");
-  const aoa = [head, ...rows.map(({l,m},k) => { m = m || {}; const h = hose(l.id), r = [k+1, Number(l.number)||l.number, dmy(h.made), dmy(h.exp), dmy(h.check), dmy(h.next)];
-    for (let i=1;i<=6;i++) { const t = val(m,"t",i), p = val(m,"p",i); r.push(i<=l.axles && (t!=null||p!=null) ? `${fmt(t)} - ${fmt(p)}` : ""); }
-    r.push(dmy(m.date), m.dia ?? "", hasBad(m,l.axles)?"CẦN CHÚ Ý":"", m.note||""); return r; })];
-  const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new();
-  ws["!cols"] = head.map((h,i)=>({wch:i===0?5:i<6?22:i<12?20:14}));
-  XLSX.utils.book_append_sheet(wb, ws, "Lan do gan nhat");
-  XLSX.writeFile(wb, `GoBangDa_${today()}.xlsx`);
+  for (let i=1;i<=6;i++) head.push(`Trục ${i}\n(Tài - Phụ)`);
+  head.push("Ngày KT","Φ bánh xe","Cảnh báo","Ghi chú");
+  const widths = [6,11,13,13,13,13, 12,12,12,12,12,12, 13,10,34,28];
+  widths.forEach((w,i) => ws.getColumn(i+1).width = w);
+  const title = (r,text,f) => { ws.mergeCells(r,1,r,head.length); const c = ws.getCell(r,1); c.value = text; c.font = font(f); c.alignment = {horizontal:"center",vertical:"middle"}; };
+  title(1,"BẢNG THEO DÕI GỜ BĂNG ĐA VÀ VÒI HÃM ĐẦU MÁY",{size:16,bold:true,color:{argb:"FF0D47A1"}});
+  title(2,`Ngày xuất: ${dmy(today())}  ·  Chữ đỏ: cần chú ý`,{size:11,italic:true});
+  ws.getRow(1).height = 26;
+  const hr = ws.getRow(3); hr.height = 36;
+  head.forEach((h,i) => { const c = hr.getCell(i+1); c.value = h; c.font = font({bold:true,color:{argb:"FF0D47A1"}}); c.fill = fill("FFE3F0FB"); c.border = box; c.alignment = {horizontal:"center",vertical:"middle",wrapText:true}; });
+  rows.forEach(({l,m},k) => {
+    m = m || {}; const h = hose(l.id), row = ws.getRow(k+4);
+    const warns = [hasBad(m,l.axles) && `Gờ từ ${WARN_LIMIT} trở xuống`,
+      due(h.next) && (due(h.next)==="over"?"Quá hạn KĐ":"Sắp hạn KĐ"),
+      due(h.exp) && (due(h.exp)==="over"?"Vòi hết hạn SD":"Vòi sắp hết hạn"),
+      stale(l.id) && (m.date?`Quá ${STALE_DAYS} ngày chưa đo`:m.t?"Chưa ghi ngày đo":"Chưa đo")].filter(Boolean);
+    const vals = [k+1, Number(l.number)||l.number, dmy(h.made), dmy(h.exp), dmy(h.check), dmy(h.next)];
+    for (let i=1;i<=6;i++) { const t = val(m,"t",i), p = val(m,"p",i);
+      const part = (v) => ({text:fmt(v), font:font(isBad(i,v)?{bold:true,color:{argb:RED}}:{})});
+      vals.push(i<=l.axles && (t!=null||p!=null) ? {richText:[part(t),{text:" - ",font:font()},part(p)]} : i>l.axles ? "–" : ""); }
+    vals.push(dmy(m.date), m.dia ?? "", warns.join("; "), m.note||"");
+    vals.forEach((v,i) => { const c = row.getCell(i+1); c.value = v; c.font = font(); c.border = box;
+      c.alignment = {horizontal:i<14?"center":"left",vertical:"middle",wrapText:true};
+      c.fill = fill("FFFFFBEF"); });
+    row.getCell(2).font = font({bold:true,color:{argb:"FF1565C0"}});
+    if (due(h.exp)) row.getCell(4).font = font({bold:true,color:{argb:RED}});
+    if (due(h.next)) row.getCell(6).font = font({bold:true,color:{argb:RED}});
+    if (stale(l.id) && m.date) row.getCell(13).font = font({bold:true,color:{argb:RED}});
+    row.getCell(15).font = font({color:{argb:RED}});
+  });
+  ws.autoFilter = {from:{row:3,column:1},to:{row:3+rows.length,column:head.length}};
+  const url = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+  const link = document.createElement("a"); link.href = url; link.download = `GoBangDa_${today()}.xlsx`;
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url), 60000);
 }
 function load(src){ return new Promise((ok,no)=>{ const s=document.createElement("script"); s.src=src; s.onload=ok; s.onerror=no; document.head.appendChild(s); }); }
 async function start(){
   render();
-  load("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js").catch(()=>{});
+  load("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js").catch(()=>{});
   if (DEMO) return;
   const g = "https://www.gstatic.com/firebasejs/10.12.2/firebase-";
   try { await load(g+"app-compat.js"); await load(g+"auth-compat.js"); await load(g+"database-compat.js"); }
